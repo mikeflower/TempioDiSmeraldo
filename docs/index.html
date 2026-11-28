@@ -41,7 +41,7 @@ html { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) en
 </head>
 <body>
 <canvas id="game" tabindex="0" aria-label="Tempio di Smeraldo, gioco d'azione nella giungla"></canvas>
-<p class="sr">Gioco in tre stadi. Liane: tocca o premi spazio per saltare. Fiume: tieni premuto per immergerti. Rovine: tocca a destra o premi freccia su per saltare, tocca a sinistra o premi freccia giù per scivolare. P mette in pausa, M attiva o disattiva l'audio.</p>
+<p class="sr">Gioco in tre stadi con joystick: appoggia il pollice e spingi in su o in giù. Liane: tocca o premi spazio per saltare. Fiume: freccia giù per immergerti, su per risalire, sinistra e destra per nuotare più piano o più veloce. Rovine: freccia su per saltare, freccia giù per scivolare. P mette in pausa, M attiva o disattiva l'audio.</p>
 
 <script>
 (() => {
@@ -158,7 +158,8 @@ function loopClear() {
 }
 function enterStage(i) {
   G.stageIdx = i; stage = STAGES[i]; stage.init(G.loop);
-  parts.length = 0; pops.length = 0; G.msgT = 0;
+  parts.length = 0; pops.length = 0; G.msgT = 0; G.touched = false;
+  releaseAll();
   setMode('intro');
 }
 function startGame() { G.score = 0; G.lives = 3; G.loop = 1; G.newBest = false; enterStage(0); }
@@ -166,9 +167,13 @@ function goTitle() { stage = Vine; Vine.init(1); Vine.lastVine = 0; Vine.spawn()
 
 /* ---------------- input ---------------- */
 const act = { main: false, alt: false };
-const ptrs = new Map();
+const keys = { left: false, right: false };
+// Joystick virtuale: compare dove si appoggia il pollice. Su = act.main, giù = act.alt; x e y vanno da -1 a 1.
+const joy = { active: false, id: null, bx: 0, by: 0, x: 0, y: 0, dir: 0, t0: 0, maxD: 0 };
+function joyR() { return clamp(Math.min(CW, CH) * 0.12, 36, 60); }
+function axisX() { return joy.active ? joy.x : (keys.right ? 1 : 0) - (keys.left ? 1 : 0); }
+function axisY() { return joy.active ? joy.y : (act.alt ? 1 : 0) - (act.main ? 1 : 0); }
 function viewPt(e) { const r = cvs.getBoundingClientRect(); const cx = e.clientX - r.left, cy = e.clientY - r.top; return { x: (cx - OX) / SCALE, y: (cy - OY) / SCALE, cx, cy }; }
-function kindFor(p) { return (stage === Ruins && (G.mode === 'play' || G.mode === 'intro') && p.cx < CW * 0.4) ? 'alt' : 'main'; }
 function canPause() { return ['play', 'intro', 'dying', 'clear'].includes(G.mode); }
 const FS_OK = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 function buttons() {
@@ -194,7 +199,11 @@ function toggleFullscreen() {
 }
 function togglePause() { if (!canPause()) return; G.paused = !G.paused; if (G.paused) releaseAll(); }
 function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.9; }
-function releaseAll() { ptrs.clear(); if (act.main) release('main'); if (act.alt) release('alt'); }
+function releaseAll() {
+  Object.assign(joy, { active: false, id: null, x: 0, y: 0, dir: 0 });
+  keys.left = keys.right = false;
+  if (act.main) release('main'); if (act.alt) release('alt');
+}
 function press(k) {
   if (act[k]) return;
   act[k] = true;
@@ -214,25 +223,54 @@ cvs.addEventListener('pointerdown', e => {
   try { cvs.focus({ preventScroll: true }); } catch (_) {}
   const p = viewPt(e);
   if (hitButton(p)) return;
-  const k = kindFor(p); ptrs.set(e.pointerId, k);
+  const playing = G.mode === 'play' && !G.paused;
+  // Menu, pausa e liane: basta un tocco. Nelle liane il tocco fa anche saltare.
+  if (!playing || stage === Vine) { press('main'); release('main'); }
+  if (!playing || joy.active) return;
+  G.touched = true;
+  Object.assign(joy, { active: true, id: e.pointerId, bx: p.cx, by: p.cy, x: 0, y: 0, dir: 0, t0: performance.now(), maxD: 0 });
   try { cvs.setPointerCapture(e.pointerId); } catch (_) {}
-  press(k);
 });
+cvs.addEventListener('pointermove', e => {
+  if (!joy.active || e.pointerId !== joy.id) return;
+  const p = viewPt(e), R = joyR();
+  let dx = p.cx - joy.bx, dy = p.cy - joy.by, d = Math.hypot(dx, dy);
+  joy.maxD = Math.max(joy.maxD, d);
+  if (d > R * 1.4) { const k = (d - R * 1.4) / d; joy.bx += dx * k; joy.by += dy * k; dx = p.cx - joy.bx; dy = p.cy - joy.by; d = Math.hypot(dx, dy); }
+  const m = Math.min(d, R) / R;
+  joy.x = d ? dx / d * m : 0; joy.y = d ? dy / d * m : 0;
+  joyDir();
+});
+function joyDir() {
+  let dir = joy.dir;
+  if (joy.y < -0.45) dir = -1; else if (joy.y > 0.45) dir = 1; else if (Math.abs(joy.y) < 0.28) dir = 0;
+  if (dir === joy.dir) return;
+  if (joy.dir === -1) release('main'); else if (joy.dir === 1) release('alt');
+  joy.dir = dir;
+  if (dir === -1) press('main'); else if (dir === 1) press('alt');
+}
 function endPtr(e) {
-  if (!ptrs.has(e.pointerId)) return;
-  const k = ptrs.get(e.pointerId); ptrs.delete(e.pointerId);
-  if (![...ptrs.values()].includes(k)) release(k);
+  if (!joy.active || e.pointerId !== joy.id) return;
+  const tap = performance.now() - joy.t0 < 260 && joy.maxD < joyR() * 0.25;
+  if (joy.dir === -1) release('main'); else if (joy.dir === 1) release('alt');
+  Object.assign(joy, { active: false, id: null, x: 0, y: 0, dir: 0 });
+  if (tap && G.mode === 'play' && stage === Ruins) { press('main'); release('main'); }
 }
 cvs.addEventListener('pointerup', endPtr);
 cvs.addEventListener('pointercancel', endPtr);
 cvs.addEventListener('contextmenu', e => e.preventDefault());
 const KEYMAP = { Space: 'main', ArrowUp: 'main', KeyW: 'main', Enter: 'main', ArrowDown: 'alt', KeyS: 'alt' };
+const KEYX = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 window.addEventListener('keydown', e => {
   if (KEYMAP[e.code]) { e.preventDefault(); if (e.repeat) return; audioUnlock(); press(KEYMAP[e.code]); }
+  else if (KEYX[e.code]) { e.preventDefault(); keys[KEYX[e.code]] = true; }
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   else if (e.code === 'KeyM') toggleMute();
 });
-window.addEventListener('keyup', e => { if (KEYMAP[e.code]) { e.preventDefault(); release(KEYMAP[e.code]); } });
+window.addEventListener('keyup', e => {
+  if (KEYMAP[e.code]) { e.preventDefault(); release(KEYMAP[e.code]); }
+  else if (KEYX[e.code]) { e.preventDefault(); keys[KEYX[e.code]] = false; }
+});
 window.addEventListener('blur', () => { releaseAll(); if (canPause()) G.paused = true; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseAll(); if (canPause()) G.paused = true; } });
 
@@ -367,8 +405,8 @@ function drawParticles() {
 const HANG = 21, FEET = 23, SWAMP_Y = 330, CANOPY_Y = 22;
 const Vine = {
   num: 1, title: 'Le Liane',
-  hint: "Tocca lo schermo per lasciare la liana: Kiko vola in avanti con lo slancio. Lascia mentre la liana va verso destra, afferra la successiva e raggiungi la rupe. Attento alla palude!",
-  band: 'Tocca per lasciare la liana e saltare',
+  hint: "Tocca lo schermo (o spingi il joystick in su) per lasciare la liana: Kiko vola in avanti con lo slancio. Lascia mentre la liana va verso destra, afferra la successiva e raggiungi la rupe. Attento alla palude!",
+  pad: ['SALTA', '', false],
   init(loop) {
     const R = mulberry32(101 + loop * 977);
     this.loop = loop; this.T = 0; this.finished = false;
@@ -587,20 +625,21 @@ const Vine = {
 const WATER_Y = 150, BED_Y = 342, RIVER_SX = 120;
 const River = {
   num: 2, title: 'Il Fiume',
-  hint: "Tieni premuto per immergerti, lascia per tornare a galla. Kiko respira solo in superficie: tieni d'occhio la barra dell'aria e prendi le bolle. Schiva coccodrilli, piranha e rocce.",
-  band: 'Tieni premuto per immergerti, lascia per risalire',
+  hint: "Usa il joystick: giù per immergerti, su per risalire, avanti e indietro per nuotare più veloce o più piano. Kiko respira solo in superficie: guarda la barra dell'aria e prendi le bolle. Schiva coccodrilli, piranha e rocce.",
+  pad: ['SU', 'GIÙ', true],
   init(loop) {
     this.loop = loop; this.R = mulberry32(5003 + loop * 131); this.T = 0;
     const d = Math.min(loop - 1, 5);
     this.speed = 135 * (1 + 0.09 * d); this.len = 3300 + 260 * Math.min(loop - 1, 4);
     this.obs = []; this.items = []; this.nextX = 460; this.ending = false; this.onBank = false; this.bubT = 0; this.beepT = 0;
     this.bankX = this.len + RIVER_SX + 230;
-    cam.x = 0;
+    cam.x = 0; this.sx = RIVER_SX;
     this.p = { x: RIVER_SX, y: WATER_Y + 5, vy: 0, air: 100, inv: 0, t: 0, rot: 0.75, hurt: false };
   },
   idle(dt) { this.T += dt; this.p.t += dt; },
   respawn() {
     const p = this.p; p.y = WATER_Y + 5; p.vy = 0; p.air = 100; p.inv = 2.2; p.hurt = false; p.rot = 0.75;
+    this.sx = RIVER_SX; p.x = cam.x + this.sx;
     this.obs = this.obs.filter(o => { const cx = o.type === 'rock' ? o.x + o.w / 2 : o.x; return cx < p.x - 70 || cx > p.x + 230; });
   },
   spawn() {
@@ -659,10 +698,15 @@ const River = {
       p.x += 110 * dt; p.y += ((WATER_Y - 8 - FEET) - p.y) * Math.min(1, dt * 8); p.rot += (0 - p.rot) * Math.min(1, dt * 8);
       this.moveObs(dt); return;
     }
-    if (!this.ending) { cam.x += this.speed * dt; p.x = cam.x + RIVER_SX; }
-    const holding = (act.main || act.alt) && !this.ending;
-    const target = holding ? 235 : -185;
-    p.vy += (target - p.vy) * Math.min(1, dt * (holding ? 5.5 : 3.8));
+    // Joystick: in verticale la profondità (a riposo Kiko risale piano), in orizzontale nuota più veloce o più piano.
+    const ay = this.ending ? -1 : clamp(axisY(), -1, 1), ax = this.ending ? 0 : clamp(axisX(), -1, 1);
+    if (!this.ending) {
+      cam.x += this.speed * dt;
+      this.sx = clamp(this.sx + ax * 140 * dt, 50, Math.min(VW * 0.6, 330));
+      p.x = cam.x + this.sx;
+    }
+    const target = ay >= 0 ? -110 + ay * 360 : -110 + ay * 130;
+    p.vy += (target - p.vy) * Math.min(1, dt * 5);
     p.y += p.vy * dt;
     if (p.y < WATER_Y + 5) { p.y = WATER_Y + 5; if (p.vy < 0) p.vy = 0; }
     if (p.y > BED_Y - 12) { p.y = BED_Y - 12; if (p.vy > 0) p.vy = 0; }
@@ -829,8 +873,8 @@ const River = {
 const GROUND_Y = 300, RUN_SX = 110;
 const Ruins = {
   num: 3, title: 'Le Rovine',
-  hint: "Kiko corre da solo verso il tempio. Tocca a DESTRA per saltare massi, serpenti, rovi e crepacci. Tocca a SINISTRA per scivolare sotto i tronchi e le frecce alte. Tastiera: freccia su e freccia giù.",
-  band: '',
+  hint: "Kiko corre da solo verso il tempio. Spingi il joystick in su per saltare massi, serpenti, rovi e crepacci, in giù per scivolare sotto tronchi e frecce alte. Il joystick compare dove appoggi il pollice.",
+  pad: ['SALTA', 'SCIVOLA', false],
   init(loop) {
     this.loop = loop; this.R = mulberry32(9001 + loop * 211); this.T = 0;
     const d = Math.min(loop - 1, 5);
@@ -1179,11 +1223,6 @@ function drawHUD() {
     txt('ARIA', x - 8, y + 4, 11, 'right', low ? '#ffb13b' : '#bff3ff', 'body');
   }
   drawButtons();
-  if (stage === Ruins && (G.mode === 'intro' || (G.mode === 'play' && G.playT < 4.5 && !Ruins.finale))) drawZones(G.mode === 'intro' ? 1 : clamp((4.5 - G.playT) / 1.2, 0, 1));
-  else if (stage === Ruins && G.mode === 'play' && !Ruins.finale && OY * 2 < 60) {
-    txt('▼ scivola', 12, VH - 14, 12, 'left', 'rgba(255,248,230,0.55)', 'body', false);
-    txt('salta ▲', VW - 12, VH - 14, 12, 'right', 'rgba(255,248,230,0.55)', 'body', false);
-  }
   const since = G.t - G.modeT;
   if (G.mode === 'intro') {
     drawCard([
@@ -1225,34 +1264,56 @@ function drawHUD() {
     txt('Tocca per continuare', VW / 2, VH * 0.42 + 38, 15, 'center', '#e3eee0', 'body');
   }
 }
-function drawZones(alpha) {
-  const split = clamp((CW * 0.4 - OX) / SCALE, 0, VW);
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = 'rgba(70,160,255,0.16)'; ctx.fillRect(0, 64, split, VH - 64);
-  ctx.fillStyle = 'rgba(255,207,74,0.14)'; ctx.fillRect(split, 64, VW - split, VH - 64);
-  ctx.strokeStyle = 'rgba(255,248,230,0.5)'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(split, 64); ctx.lineTo(split, VH); ctx.stroke(); ctx.setLineDash([]);
-  txt('▼ SCIVOLA', split / 2, VH - 26, 17, 'center', '#cfe6ff');
-  txt('SALTA ▲', split + (VW - split) / 2, VH - 26, 17, 'center', '#ffe9a8');
-  ctx.globalAlpha = 1;
-}
+function bandH() { return CH - (OY + VH * SCALE); }
+function joyInBand() { return bandH() >= 2 * joyR() + 44; }
 function drawBands() {
-  const bottom = CH - (OY + VH * SCALE);
+  const bottom = bandH();
   if (bottom < 56) return;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const y0 = OY + VH * SCALE;
   ctx.fillStyle = '#0f271d'; ctx.fillRect(0, y0, CW, bottom);
   ctx.fillStyle = 'rgba(47,224,143,0.25)'; ctx.fillRect(0, y0, CW, 2);
-  const cy = y0 + Math.min(bottom / 2, 70);
-  if (stage === Ruins && (G.mode === 'play' || G.mode === 'intro')) {
-    const split = CW * 0.4, h = Math.min(86, bottom - 28);
-    ctx.fillStyle = act.alt ? 'rgba(70,160,255,0.42)' : 'rgba(70,160,255,0.2)'; rrect(16, cy - h / 2, split - 24, h, 16); ctx.fill();
-    ctx.fillStyle = act.main ? 'rgba(255,207,74,0.42)' : 'rgba(255,207,74,0.2)'; rrect(split + 8, cy - h / 2, CW - split - 24, h, 16); ctx.fill();
-    txt('▼ SCIVOLA', 16 + (split - 24) / 2, cy, 18, 'center', '#cfe6ff');
-    txt('SALTA ▲', split + 8 + (CW - split - 24) / 2, cy, 18, 'center', '#ffe9a8');
-  } else {
-    const line = G.mode === 'title' ? 'Si gioca anche in verticale, ma in orizzontale la giungla è più grande' : (G.mode === 'play' || G.mode === 'intro') ? stage.band : '';
-    if (line) { const ls = wrap(line, CW - 40, 15, 'body'); ls.forEach((l, i) => txt(l, CW / 2, cy + (i - (ls.length - 1) / 2) * 21, 15, 'center', 'rgba(233,243,226,0.8)', 'body', false)); }
+  if (G.mode === 'title') {
+    const cy = y0 + Math.min(bottom / 2, 70);
+    const ls = wrap('Si gioca anche in verticale, ma in orizzontale la giungla è più grande', CW - 40, 15, 'body');
+    ls.forEach((l, i) => txt(l, CW / 2, cy + (i - (ls.length - 1) / 2) * 21, 15, 'center', 'rgba(233,243,226,0.8)', 'body', false));
   }
+}
+function joyHome() {
+  const R = joyR();
+  if (joyInBand()) return [CW / 2, OY + VH * SCALE + Math.min(bandH() / 2, R + 34)];
+  return [22 + R, CH - 22 - R];
+}
+function tri(x, y, s, dir) { ctx.beginPath(); ctx.moveTo(x, y + dir * s); ctx.lineTo(x - s, y - dir * s * 0.2); ctx.lineTo(x + s, y - dir * s * 0.2); ctx.closePath(); ctx.fill(); }
+function triX(x, y, s, dir) { ctx.beginPath(); ctx.moveTo(x + dir * s, y); ctx.lineTo(x - dir * s * 0.2, y - s); ctx.lineTo(x - dir * s * 0.2, y + s); ctx.closePath(); ctx.fill(); }
+function drawJoystick() {
+  if (!stage || G.paused || !['intro', 'play', 'dying'].includes(G.mode)) return;
+  if (stage === Ruins && Ruins.finale) return;
+  const R = joyR(), inBand = joyInBand(), [up, down, sides] = stage.pad || ['', '', false];
+  let bx, by, kx, ky, a, ghost = false;
+  if (joy.active) { bx = joy.bx; by = joy.by; kx = bx + joy.x * R; ky = by + joy.y * R; a = 0.9; }
+  else {
+    if (!inBand && G.mode === 'play' && G.touched) return;
+    [bx, by] = joyHome(); a = inBand ? 0.8 : 0.55; ghost = true;
+    const w = Math.sin(G.t * 2.6);
+    kx = bx; ky = by + (down ? w : -Math.abs(w)) * R * 0.42;
+  }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(8,22,15,0.55)'; ctx.beginPath(); ctx.arc(bx, by, R, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,248,230,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+  const fs = Math.round(clamp(R * 0.22, 9, 13)), on = '#ffcf4a', off = 'rgba(255,248,230,0.8)';
+  if (up) { ctx.fillStyle = joy.dir === -1 ? on : off; tri(bx, by - R + 7, 5, -1); txt(up, bx, by - R * 0.6, fs, 'center', joy.dir === -1 ? on : off, 'body', false); }
+  if (down) { ctx.fillStyle = joy.dir === 1 ? on : off; tri(bx, by + R - 7, 5, 1); txt(down, bx, by + R * 0.6, fs, 'center', joy.dir === 1 ? on : off, 'body', false); }
+  if (sides) { ctx.fillStyle = off; triX(bx - R + 7, by, 5, -1); triX(bx + R - 7, by, 5, 1); }
+  const kr = R * 0.4;
+  const kg = ctx.createRadialGradient(kx - kr * 0.3, ky - kr * 0.35, kr * 0.1, kx, ky, kr);
+  kg.addColorStop(0, '#ffe08a'); kg.addColorStop(1, '#d8962e');
+  ctx.fillStyle = kg; ctx.beginPath(); ctx.arc(kx, ky, kr, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(8,22,15,0.85)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#2a8c5a'; ctx.beginPath(); ctx.arc(kx, ky, kr * 0.3, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1;
+  if (ghost && inBand) txt('Appoggia il pollice dove vuoi', bx, by + R + 18, 13, 'center', 'rgba(233,243,226,0.7)', 'body', false);
 }
 
 /* ---------------- loop ---------------- */
@@ -1281,6 +1342,7 @@ function render() {
   drawHUD();
   ctx.restore();
   drawBands();
+  drawJoystick();
 }
 let last = 0;
 function frame(now) {

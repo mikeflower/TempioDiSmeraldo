@@ -6,16 +6,18 @@ Gioco d'azione per cellulare: guidi Kiko l'esploratore attraverso la giungla fin
 
 ## Come si gioca
 
-1. **Le Liane** – tocca lo schermo per lasciare la liana: Kiko vola in avanti con lo slancio e deve afferrare quella successiva. Se cade, finisce nella palude.
-2. **Il Fiume** – tieni premuto per immergerti, lascia per tornare a galla. Schiva coccodrilli, piranha e rocce. Kiko respira solo in superficie: tieni d'occhio la barra dell'aria e prendi le bolle.
-3. **Le Rovine** – Kiko corre da solo. Tocca a destra per saltare massi, serpenti, rovi e crepacci; tocca a sinistra per scivolare sotto tronchi e frecce.
+Si gioca con un **joystick**: appoggia il pollice dove vuoi sullo schermo e il joystick compare lì.
+
+1. **Le Liane** – tocca lo schermo (o spingi il joystick in su) per lasciare la liana: Kiko vola in avanti con lo slancio e deve afferrare quella successiva. Se cade, finisce nella palude.
+2. **Il Fiume** – joystick giù per immergerti, su per risalire (a riposo Kiko torna piano a galla), avanti e indietro per nuotare più veloce o più piano. Schiva coccodrilli, piranha e rocce. Kiko respira solo in superficie: tieni d'occhio la barra dell'aria e prendi le bolle.
+3. **Le Rovine** – Kiko corre da solo. Joystick su per saltare massi, serpenti, rovi e crepacci (va bene anche un tocco); giù per scivolare sotto tronchi e frecce, finché lo tieni giù.
 
 In cima al tempio Kiko prende lo smeraldo e parte una nuova spedizione, più veloce. Ogni spedizione completata dà una vita in più (fino a 5).
 
-- **Meglio in orizzontale.** In verticale sotto il gioco compaiono i pulsanti grandi.
+- **Meglio in orizzontale.** In verticale il joystick sta nella fascia sotto il gioco.
 - **Schermo intero:** il pulsante in alto a destra (su Android gira anche lo schermo in orizzontale).
 - **Sulla schermata Home:** dal menu del browser scegli "Aggiungi a schermata Home"; poi si apre a tutto schermo e funziona anche senza rete.
-- **Da computer:** spazio o freccia su per saltare, freccia giù per scivolare (e per immergerti), P pausa, M audio.
+- **Da computer:** frecce o WASD come joystick (su/spazio salta, giù scivola e si immerge, sinistra/destra nel fiume), P pausa, M audio.
 - Il record resta salvato nel telefono.
 
 ## Struttura

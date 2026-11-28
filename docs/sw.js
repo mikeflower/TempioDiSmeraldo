@@ -1,5 +1,5 @@
 // Service worker: tiene il gioco nel telefono per giocare anche senza rete.
-const CACHE = 'tempio-smeraldo-06a57c82e8';
+const CACHE = 'tempio-smeraldo-d78f393655';
 const BASE = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
