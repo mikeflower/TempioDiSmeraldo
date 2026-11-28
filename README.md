@@ -25,6 +25,7 @@ In cima al tempio Kiko prende lo smeraldo e parte una nuova spedizione, più vel
 | Percorso | Cosa contiene |
 | --- | --- |
 | `docs/` | il sito pubblicato da GitHub Pages (`index.html`, `sw.js`, manifest e icone) |
+| `index.html` | rimanda a `docs/` se GitHub Pages pubblica la cartella principale invece di `/docs` |
 | `src/gioco.html` | il gioco: grafica, suoni e logica in un solo file, senza librerie |
 | `src/sw.js` | modello del service worker per giocare senza rete |
 | `tools/build_page.py` | assembla `src/` in `docs/index.html` e genera `docs/sw.js` |
